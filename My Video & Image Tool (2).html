@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Video &amp; Image Tool</title>
+<style>
+:root{--bg:#f6f6f4;--fg:#1c1c1a;--card:#fff;--ac:#c2410c;--mu:#6b6b66;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--fg:#ecebe6;--card:#232321;--mu:#9a9a92}}
+:root[data-theme="dark"]{--bg:#171716;--fg:#ecebe6;--card:#232321;--mu:#9a9a92}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+h1{font-size:20px;margin:0 0 12px}
+canvas{max-width:100%;background:#000;border-radius:8px;touch-action:none;cursor:crosshair}
+select,button,input{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--mu);background:var(--card);color:var(--fg);max-width:100%}
+button.p{background:var(--ac);color:#fff;border:0;padding:10px 18px}
+button:disabled{opacity:.5}
+label{display:block;margin:8px 0 2px;color:var(--mu);font-size:14px}
+.bar{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--ac)}
+small{color:var(--mu)}
+.q{border-top:1px solid var(--mu);margin-top:10px;padding-top:6px;display:none}
+</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="sh1" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" preserveAlpha="true"/></filter>
+<filter id="sh2" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter>
+<filter id="sh3" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 -1.5 0 -1.5 7 -1.5 0 -1.5 0" preserveAlpha="true"/></filter>
+</defs></svg>
+<main>
+<h1>My Video &amp; Image Tool</h1>
+<div class="card">
+<input type="file" id="f" accept="video/*,image/*">
+<p><small>Choose a video or an image. Everything runs inside your browser; nothing is uploaded.</small></p>
+<canvas id="c" width="640" height="360"></canvas>
+<p><small>Drag a box over the logo or watermark (skip this if you don't need it).</small>
+<button id="clr">Clear</button></p>
+<label>Ratio</label>
+<select id="r">
+<option value="0">Keep original size</option>
+<option value="1920x1080">16:9 (1920x1080)</option>
+<option value="1080x1920">9:16 Reels/Shorts (1080x1920)</option>
+<option value="1080x1080">1:1 (1080x1080)</option>
+<option value="1080x1350">4:5 (1080x1350)</option>
+</select>
+<label>Mode</label>
+<select id="m">
+<option value="blur">Blur background</option>
+<option value="crop">Crop (fill)</option>
+<option value="pad">Black bars</option>
+</select>
+<label>Logo remove method</label>
+<select id="s"><option value="fill">Smart fill (recommended)</option><option value="14">Medium blur</option><option value="24">Strong blur</option><option value="8">Light blur</option></select>
+<label>Extra margin around the box</label><select id="pm"><option value="4">Small (4 px)</option><option value="6" selected>Normal (6 px)</option><option value="10">Large (10 px)</option><option value="16">Extra large (16 px)</option></select>
+<div id="qimg" class="q"></div><div id="qvid" class="q"></div>
+<label>Colour &amp; sharpness enhancement</label>
+<div id="enh">
+<div>Brightness <input type="range" id="eb" min="70" max="140" value="100"> <span id="vb">100</span></div>
+<div>Contrast <input type="range" id="ec" min="70" max="150" value="100"> <span id="vc">100</span></div>
+<div>Colour <input type="range" id="es" min="0" max="200" value="100"> <span id="vs">100</span></div>
+<div>Sharpness <select id="esh"><option value="0">Off</option><option value="1">Light</option><option value="2">Strong</option></select></div>
+<p><button id="auto">Auto enhance</button> <button id="rst">Reset</button></p>
+</div>
+<div id="cimg" class="q"></div><div id="cvid" class="q"></div>
+<p><button class="p" id="go" disabled>Export / Compress</button></p>
+<div class="bar"><i id="pb"></i></div>
+<p id="st"><small>Choose a video or an image.</small></p>
+<img id="pi" alt="result" style="display:none;max-width:100%;max-height:70vh;border-radius:8px">
+<video id="pv" controls playsinline style="display:none;max-width:100%;max-height:70vh;border-radius:8px;background:#000"></video>
+</div>
+<div class="card"><small><b>Note:</b> Images export instantly (PNG). Videos are played and recorded in real time, so a 1-minute video takes about 1 minute; keep this tab open until it finishes. Logo removal fills the area from the surrounding pixels, so it works best on small logos over smooth backgrounds. Use it only on your own content.</small></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),cx=cv.getContext('2d'),vid=document.createElement('video');let v=vid,isImg=false,origSize=0;
+vid.playsInline=true;vid.preload='auto';
+let sel=null,drag=null,busy=false,ac=null,dest=null,vw=0,vh=0;
+const src=document.createElement('canvas'),sx=src.getContext('2d');
+
+function hidePrev(){$('pv').style.display='none';$('pi').style.display='none';$('pb').style.width='0';}
+$('f').onchange=e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(busy){$('st').textContent='Export is running. Please wait until it finishes, then choose the next file.';return;}
+  fid++;vid.pause();sel=null;hidePrev();$('go').disabled=true;isImg=f.type.startsWith('image/');origSize=f.size;showPanels();
+  if(f.type.startsWith('image/')){
+    isImg=true;const im=new Image();
+    im.onload=()=>{v=im;vw=im.naturalWidth;vh=im.naturalHeight;src.width=vw;src.height=vh;
+      const k=Math.min(1,720/vw);cv.width=Math.round(vw*k);cv.height=Math.round(vh*k);
+      preview();$('go').disabled=false;$('st').innerHTML='<small>Image ready. '+vw+'x'+vh+'</small>';};
+    im.src=URL.createObjectURL(f);
+  }else{isImg=false;v=vid;vid.src=URL.createObjectURL(f);}
+};
+function showImg(blob,ext,note){
+  if(window.pvUrl)URL.revokeObjectURL(window.pvUrl);
+  window.pvUrl=URL.createObjectURL(blob);
+  $('pv').style.display='none';const pi=$('pi');pi.src=window.pvUrl;pi.style.display='block';
+  $('st').innerHTML='Done ✅ '+note+' Check the preview, then save: <button class="p" id="sv">Save image</button>';
+  $('sv').onclick=async()=>{
+    try{const d=(window.claude&&claude.use)?await claude.use('downloads'):null;
+      if(!d){const a=document.createElement('a');a.href=window.pvUrl;a.download='edited.'+ext;document.body.appendChild(a);a.click();a.remove();return;}
+      await d.save({filename:'edited.'+ext,data:blob});
+    }catch(e){if(e&&e.code!=='declined')$('st').textContent='Save error: '+(e.message||e.code);}
+  };
+}
+v.onloadeddata=()=>{
+  vw=v.videoWidth;vh=v.videoHeight;src.width=vw;src.height=vh;
+  const k=Math.min(1,720/vw);cv.width=Math.round(vw*k);cv.height=Math.round(vh*k);
+  v.currentTime=Math.min(1,v.duration/2);
+};
+v.onseeked=()=>{if(!busy){preview();$('go').disabled=false;$('st').innerHTML='<small>Ready. '+vw+'x'+vh+'</small>';}};
+function buildQ(id,pfx,title,debDef){
+  $(id).innerHTML='<b>'+title+'</b>'+
+  '<label>Upscale to (shorter side; only enlarges)</label><select id="'+pfx+'_res"><option value="0">Original size</option><option value="480">480p</option><option value="720">720p (HD)</option><option value="1080">1080p (Full HD)</option><option value="1440">1440p (2K)</option><option value="2160">2160p (4K)</option></select>'+
+  '<label>Deblur strength</label><select id="'+pfx+'_deb"><option value="0">Off</option><option value="1">Light</option><option value="2">Medium</option><option value="3">Strong</option></select>'+
+  '<label><input type="checkbox" id="'+pfx+'_sm"> Reduce compression blocks / noise</label>'+
+  '<p><button id="'+pfx+'_boost">Quality boost (recommended)</button> <button id="'+pfx+'_off">Reset</button></p>'+
+  '<small>Upscaling makes low-resolution media bigger, cleaner and sharper. It cannot invent real detail that was never recorded.</small>';
+  const set=(r,d,m)=>{$(pfx+'_res').value=r;$(pfx+'_deb').value=d;$(pfx+'_sm').checked=m;if(vw&&!busy)preview();};
+  $(pfx+'_boost').onclick=()=>set(1080,debDef,true);
+  $(pfx+'_off').onclick=()=>set(0,0,false);
+  $(pfx+'_deb').onchange=()=>{if(vw&&!busy)preview();};
+}
+buildQ('qimg','qi','Image quality (deblur + upscale)',2);
+buildQ('qvid','qv','Video quality (deblur + upscale)',1);
+function showPanels(){$('qimg').style.display=isImg?'block':'none';$('qvid').style.display=isImg?'none':'block';$('cimg').style.display=isImg?'block':'none';$('cvid').style.display=isImg?'none':'block';}
+function qcfg(){const q=isImg?'qi':'qv';return{res:+$(q+'_res').value,deb:+$(q+'_deb').value,sm:$(q+'_sm').checked};}
+const ev=n=>Math.max(2,Math.round(n/2)*2);
+const fs=n=>n>=1048576?(n/1048576).toFixed(2)+' MB':Math.round(n/1024)+' KB';
+function sizeNote(b){if(!origSize)return fs(b.size)+'.';const p=Math.round((1-b.size/origSize)*100);
+  return 'Original '+fs(origSize)+' → '+fs(b.size)+(p>=0?' ('+p+'% smaller).':' ('+(-p)+'% larger; try a lower quality or smaller size).');}
+$('cimg').innerHTML='<b>Image compression</b>'+
+ '<label>Output format</label><select id="ci_fmt"><option value="png">PNG (lossless, large file)</option><option value="jpeg">JPG (smallest, no transparency)</option><option value="webp">WebP (small, modern)</option></select>'+
+ '<label>Quality (JPG/WebP): <span id="ci_qv">85</span>%</label><input type="range" id="ci_q" min="10" max="100" value="85">'+
+ '<label>Max size (longest side)</label><select id="ci_cap"><option value="0">Original</option><option value="3840">3840 px</option><option value="2560">2560 px</option><option value="1920">1920 px</option><option value="1280">1280 px</option><option value="1024">1024 px</option><option value="640">640 px</option></select>'+
+ '<label>Target file size in KB (optional, JPG/WebP)</label><input type="number" id="ci_kb" min="10" placeholder="e.g. 500">'+
+ '<p><small>To only compress, leave the other settings alone and choose JPG or WebP.</small></p>';
+$('cvid').innerHTML='<b>Video compression</b>'+
+ '<label>Quality / file size</label><select id="cv_br"><option value="0">Best quality (large file)</option><option value="4000000">Balanced (~4 Mbps)</option><option value="2000000">Small (~2 Mbps)</option><option value="1000000">Very small (~1 Mbps)</option><option value="500000">Tiny (~0.5 Mbps)</option></select>'+
+ '<label>Max resolution (shorter side)</label><select id="cv_cap"><option value="0">Original</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select>'+
+ '<p><small id="cv_est"></small></p>';
+$('ci_q').oninput=()=>$('ci_qv').textContent=$('ci_q').value;
+$('ci_fmt').onchange=()=>{$('ci_q').disabled=$('ci_kb').disabled=$('ci_fmt').value==='png';};
+$('ci_q').disabled=$('ci_kb').disabled=true;
+function estSize(){const b=+$('cv_br').value;$('cv_est').textContent=(b&&vid.duration)?'Estimated size: about '+fs(b/8*vid.duration)+' (approximate).':'';}
+$('cv_br').onchange=estSize;vid.addEventListener('loadedmetadata',estSize);
+function ccfg(){return isImg?{fmt:$('ci_fmt').value,q:+$('ci_q').value/100,cap:+$('ci_cap').value,kb:+$('ci_kb').value||0}:{br:+$('cv_br').value,cap:+$('cv_cap').value};}
+async function encImg(o,fmt,q,kb){
+  const mime='image/'+fmt,tb=x=>new Promise(r=>o.toBlob(r,mime,x));
+  if(fmt==='png')return tb();
+  if(!kb)return tb(q);
+  let lo=0.05,hi=0.95,best=null;
+  for(let i=0;i<8;i++){const m=(lo+hi)/2,b=await tb(m);if(b.size<=kb*1024){best=b;lo=m;}else hi=m;}
+  return best||tb(0.05);
+}
+function outDims(){
+  let[W,H]=outDims0();const cap=ccfg().cap;
+  if(cap){const cw=W||vw,ch=H||vh,m=isImg?Math.max(cw,ch):Math.min(cw,ch);if(m>cap){const k=cap/m;W=ev(cw*k);H=ev(ch*k);}}
+  return[W,H];
+}
+function outDims0(){
+  const T=qcfg().res,r=$('r').value;
+  if(r==='0'){if(!T||Math.min(vw,vh)>=T)return[0,0];const k=T/Math.min(vw,vh);return[ev(vw*k),ev(vh*k)];}
+  const[pw,ph]=r.split('x').map(Number),k=(T||1080)/Math.min(pw,ph);
+  return[ev(pw*k),ev(ph*k)];
+}
+function curMode(){return $('r').value==='0'?'crop':$('m').value;}
+function enh(){
+  let f='brightness('+$('eb').value+'%) contrast('+$('ec').value+'%) saturate('+$('es').value+'%)';
+  const k=Math.max(+$('esh').value,qcfg().deb); if(k>0)f+=' url(#sh'+k+')';
+  return f;
+}
+['eb','ec','es'].forEach(i=>$(i).oninput=()=>{$('v'+i[1]).textContent=$(i).value;if(vw&&!busy)preview();});
+$('esh').onchange=()=>{if(vw&&!busy)preview();};
+function setE(b,c,sa,sh){$('eb').value=b;$('ec').value=c;$('es').value=sa;$('esh').value=sh;
+  $('vb').textContent=b;$('vc').textContent=c;$('vs').textContent=sa;if(vw&&!busy)preview();}
+$('auto').onclick=()=>setE(103,110,112,1);
+$('rst').onclick=()=>setE(100,100,100,0);
+function preview(){cx.filter=enh();cx.drawImage(v,0,0,cv.width,cv.height);cx.filter='none';
+
+  if(sel){cx.strokeStyle='red';cx.lineWidth=2;const k=cv.width/vw;cx.strokeRect(sel.x*k,sel.y*k,sel.w*k,sel.h*k);}}
+function pos(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)*cv.width/b.width,y:(e.clientY-b.top)*cv.height/b.height};}
+cv.onpointerdown=e=>{if(!vw||busy)return;cv.setPointerCapture(e.pointerId);drag=pos(e);};
+cv.onpointermove=e=>{if(!drag)return;const p=pos(e),k=vw/cv.width;
+  sel={x:Math.min(drag.x,p.x)*k,y:Math.min(drag.y,p.y)*k,w:Math.abs(p.x-drag.x)*k,h:Math.abs(p.y-drag.y)*k};preview();};
+cv.onpointerup=()=>{drag=null;if(sel&&(sel.w<4||sel.h<4))sel=null;preview();};
+$('clr').onclick=()=>{sel=null;if(vw&&!busy)preview();};
+
+const rc=document.createElement('canvas'),rx=rc.getContext('2d',{willReadFrequently:true});
+let fid=0,fc={k:'',i:-2};
+function boxBlur(a,w,h,R){
+  const t=new Float32Array(a.length),o=new Float32Array(a.length),n=2*R+1,cl=(k,m)=>Math.min(m-1,Math.max(0,k));
+  for(let j=0;j<h;j++)for(let c=0;c<3;c++){
+    let sum=0;for(let k=-R;k<=R;k++)sum+=a[(j*w+cl(k,w))*3+c];
+    for(let i=0;i<w;i++){t[(j*w+i)*3+c]=sum/n;sum+=a[(j*w+cl(i+R+1,w))*3+c]-a[(j*w+cl(i-R,w))*3+c];}
+  }
+  for(let i=0;i<w;i++)for(let c=0;c<3;c++){
+    let sum=0;for(let k=-R;k<=R;k++)sum+=t[(cl(k,h)*w+i)*3+c];
+    for(let j=0;j<h;j++){o[(j*w+i)*3+c]=sum/n;sum+=t[(cl(j+R+1,h)*w+i)*3+c]-t[(cl(j-R,h)*w+i)*3+c];}
+  }
+  return o;
+}
+// Smart fill: smooth colour from the surrounding edges + real texture copied from a nearby clean patch
+function fillRegion(x,y,w,h){
+  const gp=3,K=2;
+  const bx=Math.max(0,x-w-gp),by=Math.max(0,y-h-gp),bx2=Math.min(vw,x+2*w+gp),by2=Math.min(vh,y+2*h+gp);
+  const BW=bx2-bx,BH=by2-by,ox=x-bx,oy=y-by;
+  rc.width=BW;rc.height=BH;rx.drawImage(v,bx,by,BW,BH,0,0,BW,BH);
+  const d=rx.getImageData(0,0,BW,BH).data;
+  const px=(i,j)=>(Math.min(BH-1,Math.max(0,j))*BW+Math.min(BW-1,Math.max(0,i)))*4;
+  const avg=(f)=>{let r=0,g=0,b=0;for(let k=-K;k<=K;k++){const o=f(k);r+=d[o];g+=d[o+1];b+=d[o+2];}return[r/5,g/5,b/5];};
+  const L=[],R=[],T=[],B=[];
+  for(let j=0;j<h;j++){L[j]=avg(k=>px(ox-1,oy+j+k));R[j]=avg(k=>px(ox+w,oy+j+k));}
+  for(let i=0;i<w;i++){T[i]=avg(k=>px(ox+i+k,oy-1));B[i]=avg(k=>px(ox+i+k,oy+h));}
+  const F=new Float32Array(w*h*3);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const wl=1/(i+1),wr=1/(w-i),wt=1/(j+1),wb=1/(h-j),sw=wl+wr+wt+wb,o=(j*w+i)*3;
+    for(let c=0;c<3;c++)F[o+c]=(L[j][c]*wl+R[j][c]*wr+T[i][c]*wt+B[i][c]*wb)/sw;
+  }
+  const rad=Math.max(2,Math.min(6,Math.round(Math.min(w,h)/6)));
+  const cands=[[0,-(h+gp)],[0,h+gp],[-(w+gp),0],[w+gp,0]];
+  const getC=(dx,dy)=>{const cx=ox+dx,cy=oy+dy;
+    if(cx<0||cy<0||cx+w>BW||cy+h>BH)return null;
+    const C=new Float32Array(w*h*3);
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){const o=px(cx+i,cy+j),q=(j*w+i)*3;C[q]=d[o];C[q+1]=d[o+1];C[q+2]=d[o+2];}
+    return C;};
+  const key=fid+':'+x+','+y+','+w+','+h;
+  if(fc.k!==key){
+    let best=-1,bs=1e18;
+    cands.forEach((cd,idx)=>{const C=getC(cd[0],cd[1]);if(!C)return;
+      const lo=boxBlur(C,w,h,rad);let sc=0;for(let q=0;q<F.length;q++)sc+=Math.abs(F[q]-lo[q]);
+      if(sc<bs){bs=sc;best=idx;}});
+    fc={k:key,i:best};
+  }
+  let HF=null;
+  if(fc.i>=0){const C=getC(cands[fc.i][0],cands[fc.i][1]);
+    if(C){const lo=boxBlur(C,w,h,rad);HF=new Float32Array(C.length);
+      for(let q=0;q<C.length;q++)HF[q]=Math.max(-40,Math.min(40,C[q]-lo[q]));}}
+  const out=sx.createImageData(w,h),od=out.data;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const q=(j*w+i)*3,o=(j*w+i)*4,nz=HF?0:(Math.random()-0.5)*6;
+    for(let c=0;c<3;c++){const val=F[q+c]+(HF?HF[q+c]:nz);od[o+c]=val<0?0:val>255?255:val;}
+    od[o+3]=255;
+  }
+  sx.putImageData(out,x,y);
+}
+function patch(){
+  sx.filter=qcfg().sm?'blur(0.6px)':'none';sx.drawImage(v,0,0,vw,vh);sx.filter='none';
+  if(!sel)return;
+  const p=+$('pm').value;
+  const x=Math.max(2,Math.floor(sel.x-p)),y=Math.max(2,Math.floor(sel.y-p));
+  const w=Math.min(vw-x-3,Math.ceil(sel.w+2*p)),h=Math.min(vh-y-3,Math.ceil(sel.h+2*p));
+  if(w<2||h<2)return;
+  if($('s').value==='fill'){fillRegion(x,y,w,h);return;}
+  sx.save();sx.beginPath();sx.rect(x,y,w,h);sx.clip();
+  sx.filter='blur('+$('s').value+'px)';
+  sx.drawImage(v,0,0,vw,vh);sx.restore();sx.filter='none';
+}
+function stepUp(c,f){
+  let cur=c,t=f;
+  while(t>1.02){const st=Math.min(2,t),n=document.createElement('canvas');
+    n.width=Math.round(cur.width*st);n.height=Math.round(cur.height*st);
+    const g=n.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+    g.filter='url(#sh1)';g.drawImage(cur,0,0,n.width,n.height);g.filter='none';cur=n;t/=st;}
+  return cur;
+}
+function compose(W,H,mode,o){
+  const g=o.getContext('2d');patch();const E=enh();
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.filter='none';
+  if(!W){g.filter=E;g.drawImage(src,0,0);g.filter='none';return;}
+  const cover=Math.max(W/vw,H/vh),fit=Math.min(W/vw,H/vh);
+  const f=mode==='crop'?cover:fit,S=(isImg&&f>2)?stepUp(src,f):src;
+  if(mode==='crop'){g.filter=E;g.drawImage(S,(W-vw*cover)/2,(H-vh*cover)/2,vw*cover,vh*cover);g.filter='none';return;}
+  if(mode==='blur'){g.filter='blur(30px) '+E.replace(/ url\(#sh\d\)/,'');g.drawImage(src,(W-vw*cover)/2,(H-vh*cover)/2,vw*cover,vh*cover);g.filter='none';}
+  else{g.fillStyle='#000';g.fillRect(0,0,W,H);}
+  g.filter=E;g.drawImage(S,(W-vw*fit)/2,(H-vh*fit)/2,vw*fit,vh*fit);g.filter='none';
+}
+async function runExport(){
+  if(busy)return;busy=true;$('go').disabled=true;
+  const[W,H]=outDims(),mode=curMode();
+  const o=document.createElement('canvas');o.width=W||vw;o.height=H||vh;
+  if(isImg){
+    const c=ccfg();
+    if(c.fmt==='jpeg'){const g0=o.getContext('2d');g0.fillStyle='#fff';g0.fillRect(0,0,o.width,o.height);}
+    compose(W,H,mode,o);
+    const blob=await encImg(o,c.fmt,c.q,c.kb);
+    const ext=blob.type==='image/jpeg'?'jpg':blob.type==='image/webp'?'webp':'png';
+    busy=false;$('go').disabled=false;
+    showImg(blob,ext,sizeNote(blob)+(c.kb&&blob.size>c.kb*1024?' Could not reach the target size; try a smaller max size.':''));return;
+  }
+  const vc=ccfg(),br=vc.br||Math.min(25e6,Math.max(8e6,(W||vw)*(H||vh)*4));
+  const types=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
+  const mt=types.find(t=>MediaRecorder.isTypeSupported(t));
+  if(!mt){$('st').textContent='This browser does not support recording. Please use Chrome or Edge.';busy=false;return;}
+  try{
+    if(!ac){ac=new AudioContext();const s=ac.createMediaElementSource(v);dest=ac.createMediaStreamDestination();s.connect(dest);}
+    await ac.resume();
+  }catch(e){dest=null;}
+  const stream=o.captureStream(30);
+  if(dest)dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  const rec=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:br,audioBitsPerSecond:br<=1e6?64000:128000});
+  const chunks=[];rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  const fin=new Promise(res=>rec.onstop=res);
+  if(vid.currentTime>0){await new Promise(r=>{vid.addEventListener('seeked',r,{once:true});vid.currentTime=0;});}
+  rec.start(500);await v.play();
+  const draw=()=>{
+    compose(W,H,mode,o);
+    $('pb').style.width=(v.currentTime/v.duration*100)+'%';
+    $('st').textContent='Recording... '+Math.round(v.currentTime)+'s / '+Math.round(v.duration)+'s';
+    if(!v.ended&&!v.paused)requestAnimationFrame(draw);
+  };
+  draw();
+  await new Promise(r=>vid.addEventListener('ended',r,{once:true}));
+  compose(W,H,mode,o);
+  rec.stop();await fin;
+  const ext=mt.startsWith('video/mp4')?'mp4':'webm';
+  const blob=new Blob(chunks,{type:mt.split(';')[0]});
+  busy=false;$('go').disabled=false;$('pb').style.width='100%';
+  if(window.pvUrl)URL.revokeObjectURL(window.pvUrl);
+  window.pvUrl=URL.createObjectURL(blob);
+  const pv=$('pv');pv.src=window.pvUrl;pv.style.display='block';$('pi').style.display='none';pv.scrollIntoView({behavior:'smooth',block:'center'});
+  $('st').innerHTML='Done ✅ '+sizeNote(blob)+' Check the preview, then save: <button class="p" id="sv">Save video</button>';
+  $('sv').onclick=async()=>{
+    try{const d=(window.claude&&claude.use)?await claude.use('downloads'):null;
+      if(!d){const a=document.createElement('a');a.href=window.pvUrl;a.download='edited.'+ext;document.body.appendChild(a);a.click();a.remove();return;}
+      await d.save({filename:'edited.'+ext,data:blob});
+    }catch(e){if(e&&e.code!=='declined')$('st').textContent='Save error: '+(e.message||e.code);}
+  };
+}
+$('go').onclick=async()=>{try{await runExport();}catch(err){busy=false;$('go').disabled=false;$('st').textContent='Export failed: '+(err&&err.message||err);}};
+</script></body></html>
